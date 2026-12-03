@@ -143,9 +143,9 @@ as services instead.
 ## Your coding agent (MCP)
 
 `sellbird connect` adds Sellbird to every agent it finds here: Claude Code,
-Claude desktop and Codex, on one yes (`sellbird connect --remove` takes it out).
+Claude desktop, Codex and Antigravity, on one yes (`sellbird connect --remove` takes it out).
 `sellbird mcp install` does one agent: Claude Code by default,
-`sellbird mcp install claude-desktop` or `codex` for the others. Both show the exact change to your agent's config first and applies it
+`sellbird mcp install claude-desktop`, `codex` or `agy` for the others. Both show the exact change to your agent's config first and apply it
 only on a yes, touches only its own entry, and refuses if a Sellbird entry it
 didn't write is already there. `--print` shows the entry to add by hand to any
 other MCP client; `sellbird mcp uninstall` takes it out again.
