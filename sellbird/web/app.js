@@ -407,7 +407,7 @@ function actionText(a) {
     case 'consent_recorded': return 'You recorded consent · ' + escHtml(d.channel === 'call' ? 'calls' : 'texts') + ' · ' + escHtml(d.status === 'granted' ? 'yes' : 'taken back');
     case 'meeting_booked': return 'Meeting booked' + (d.cancelled ? ' · ' + n(d.cancelled, 'queued email', 'queued emails') + ' cancelled' : '');
     case 'agent_connect': {
-      const name = own({'claude': 'Claude Code', 'claude-desktop': 'Claude desktop', 'codex': 'Codex'}, d.agent) || 'an agent';
+      const name = own({'claude': 'Claude Code', 'claude-desktop': 'Claude desktop', 'codex': 'Codex', 'agy': 'Antigravity'}, d.agent) || 'an agent';
       return d.action === 'remove' ? 'You took Sellbird out of ' + name : 'You connected Sellbird to ' + name;
     }
     case 'pane_link_made': return 'Opened the dashboard in its browser pane';
@@ -5122,7 +5122,7 @@ async function loadAgentConnect() {
       (a.action ? '<button class="btn ' + (a.action === 'connect' || a.state === 'moved' ? 'btn-primary' : 'btn-secondary') + ' btn-sm" ' +
         'onclick="connectAgent(\'' + escHtml(a.agent) + '\', \'' + a.action + '\', this, ' + (a.state === 'elsewhere' ? '1' : '0') + ')">' + verb[a.action] + '</button>' : '') + '</div>';
   }).join('');
-  el.innerHTML = (rows || '<div class="row"><div class="grow"><p class="t">No agent found here</p><p class="s">Install Claude Code, Claude desktop or Codex, then come back.</p></div></div>') +
+  el.innerHTML = (rows || '<div class="row"><div class="grow"><p class="t">No agent found here</p><p class="s">Install Claude Code, Claude desktop, Codex or Antigravity, then come back.</p></div></div>') +
     '<p class="w-f">Your agent gets its own key, never yours, and no key goes into its settings. A copy of each settings file is kept before it changes. ' +
     'ChatGPT and claude.ai in a browser can\'t reach Sellbird on this computer: on a ChatGPT plan, use Codex.</p>';
 }

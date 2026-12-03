@@ -63,8 +63,8 @@ sellbird suppressions [add|remove <value>]  # addresses and domains never emaile
 sellbird inboxes list|connect|test|pause|resume|cap|name|remove|use  # several sending inboxes
 sellbird tray                  # menu-bar (macOS) / tray (Windows) icon; --status prints the state
 sellbird autostart install|uninstall|status  # start the tray at login
-sellbird connect [claude|claude-desktop|codex]  # add Sellbird to your agents (all found, by default)
-sellbird mcp install [claude|claude-desktop|codex]  # the same for one agent
+sellbird connect [claude|claude-desktop|codex|agy]  # add Sellbird to your agents (all found, by default)
+sellbird mcp install [claude|claude-desktop|codex|agy]  # the same for one agent
 sellbird warmup [domain]       # is the sending domain ready? (SPF/DKIM/DMARC, age, blocklists, warmup)
 sellbird trulyinbox connect    # connect TrulyInbox so Sellbird reads the mailbox's warmup
 sellbird retry-writes          # retry prospects the Writer gave up on

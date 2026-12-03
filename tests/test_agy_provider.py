@@ -247,3 +247,48 @@ def test_cli_status_and_usage_for_agy(monkeypatch, tmp_path, capsys):
     cli.cmd_usage(SimpleNamespace(days=30))
     usage_out = capsys.readouterr().out
     assert "Antigravity Usage" in usage_out
+
+
+def test_connect_and_mcp_install_for_agy(tmp_path):
+    from datetime import datetime
+    from sellbird import connect
+    from sellbird import mcp_install as mi
+
+    now = datetime(2026, 12, 3, 12, 0, 0)
+    (tmp_path / ".gemini" / "config").mkdir(parents=True)
+    cfg_path = tmp_path / ".gemini" / "config" / "mcp_config.json"
+    other = {"command": "other-tool", "args": ["--mcp"]}
+    cfg_path.write_text(json.dumps({"mcpServers": {"other": other}}), encoding="utf-8")
+
+    states = connect.agent_states(home=tmp_path, env={}, which=lambda _n: None, platform="linux")
+    assert len(states) == 1
+    assert states[0]["agent"] == "agy"
+    assert states[0]["action"] == "connect"
+
+    res = connect.apply_one("agy", "connect", home=tmp_path, env={}, which=lambda _n: None, platform="linux", now=now)
+    assert res["success"] is True
+    doc = json.loads(cfg_path.read_text(encoding="utf-8"))
+    assert doc["mcpServers"]["other"] == other
+    assert doc["mcpServers"]["sellbird"] == mi.server_entry()
+
+    states_after = connect.agent_states(home=tmp_path, env={}, which=lambda _n: None, platform="linux")
+    assert states_after[0]["state"] == "connected"
+    assert states_after[0]["action"] == "remove"
+
+    rm = connect.apply_one("agy", "remove", home=tmp_path, env={}, which=lambda _n: None, platform="linux", now=now)
+    assert rm["success"] is True
+    doc_after = json.loads(cfg_path.read_text(encoding="utf-8"))
+    assert doc_after["mcpServers"] == {"other": other}
+
+
+def test_agy_connect_refuses_foreign_entry(tmp_path):
+    from sellbird import connect
+
+    (tmp_path / ".gemini" / "config").mkdir(parents=True)
+    cfg_path = tmp_path / ".gemini" / "config" / "mcp_config.json"
+    cfg_path.write_text(json.dumps({"mcpServers": {"sellbird": {"command": "custom", "args": []}}}), encoding="utf-8")
+
+    states = connect.agent_states(home=tmp_path, env={}, which=lambda _n: None, platform="linux")
+    assert states[0]["state"] == "blocked"
+    res = connect.apply_one("agy", "connect", home=tmp_path, env={}, which=lambda _n: None, platform="linux")
+    assert res["success"] is False

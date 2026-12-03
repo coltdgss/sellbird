@@ -1525,7 +1525,7 @@ def main():
         "mcp", help="MCP server for your coding agent (launched by it, over stdio)")
     sub.add_argument("mcp_action", nargs="?", choices=["install", "uninstall"],
                      help="Add or remove the server in your coding agent's config")
-    sub.add_argument("client", nargs="?", choices=["claude", "claude-desktop", "codex"],
+    sub.add_argument("client", nargs="?", choices=["claude", "claude-desktop", "codex", "agy"],
                      help="Which agent (default: Claude Code only; sellbird connect does all)")
     sub.add_argument("--print", dest="print_config", action="store_true",
                      help="Print the config to add by hand; change nothing")
@@ -1533,8 +1533,8 @@ def main():
     sub.set_defaults(func=cmd_mcp)
 
     sub = subparsers.add_parser(
-        "connect", help="Add Sellbird to Claude Code, Claude desktop and Codex in one step")
-    sub.add_argument("agent", nargs="?", choices=["claude", "claude-desktop", "codex"],
+        "connect", help="Add Sellbird to Claude Code, Claude desktop, Codex and Antigravity in one step")
+    sub.add_argument("agent", nargs="?", choices=["claude", "claude-desktop", "codex", "agy"],
                      help="Just this one (default: every agent found here)")
     sub.add_argument("--remove", action="store_true", help="Take Sellbird out again")
     sub.add_argument("--yes", action="store_true", help="Apply without asking")
