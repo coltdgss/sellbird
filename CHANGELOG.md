@@ -9,6 +9,17 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A reply from another address stops that person's follow-ups.** Replies
+  were matched to a person by the sender's address only, so someone written
+  to at info@ who answered from a personal mailbox was "not found": an
+  opt-out was dropped, and their next email still went out. A reply whose
+  sender nobody has now belongs to the person the email it answers
+  (In-Reply-To) went to.
+- **A bounce with no In-Reply-To finds the email it returns.** Delivery
+  reports from relays carry no In-Reply-To, so an IMAP bounce was "received
+  but couldn't match it to a sent email" and the address stayed live. The
+  returned email attached to the report (whole, or its headers) now names
+  the send that bounced.
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new
