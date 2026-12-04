@@ -7,7 +7,20 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **`sellbird linkedin login` signs in to LinkedIn by hand.** When LinkedIn
+  asks for a security check, or the saved login stops working, run it: a
+  normal browser window opens on LinkedIn's sign-in page, you sign in there
+  yourself, and Sellbird saves the signed-in session for the Scout once you
+  reach your feed. Sellbird never sees the password.
+
 ### Fixed
+
+- **LinkedIn sign-in works again.** LinkedIn's sign-in form dropped its
+  fixed `#username` and `#password` ids, so every login waited 30 seconds for
+  a field that no longer existed and failed. Sellbird now finds the visible
+  email and password fields by type, and submits with Enter.
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
