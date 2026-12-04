@@ -32,11 +32,19 @@ When an agent runs, it calls `brain.load_skills_for_agent("agent_name")` which c
 - **`account_navigation.md`** — Multi-contact handling, entry point strategy, multi-threading rules
 - **`selling_to_startups.md`** — Writing to early-stage founders: who reads, timing around a YC or accelerator batch and Demo Day, writing to companies that just raised (and when a raise is too old to mention), what not to do, handling their replies. Used automatically for YC-backed, accelerator-backed and recently funded prospects.
 - **`signal_playbook.md`** — Turning buying signals (hiring, tech stack, funding) into the email's first line; which signal wins when there are several; using a job posting as the hook without guessing or implying inside knowledge
-- **`email_frameworks.md`** — Cold email copywriting rules, banned AI patterns, 2026 reply-rate data (length, offer CTAs, cadence, no tracking), 5 frameworks (AIDA, PAS, BAB, QVC, 3Ps)
+- **`email_frameworks.md`** — Cold email copywriting rules, banned AI patterns, 2026 reply-rate data (length, offer CTAs, cadence, no tracking), the 3-email sequence (Observation, Angle, Breakup), subject lines, personalization
 - **`sales_methodology.md`** — ABC Loop, conversation flow, tone calibration, ethical guidelines
 - **`offer_strategy.md`** — Offer ladder by engagement level, closing mechanics, timing rules
 - **`objection_handling.md`** — LAARC framework, 4 objection categories with responses
 - **`linkedin_outreach.md`** — Connection sequences, messaging templates, rate limits
+
+## Skills for your own coding agent
+
+These are not loaded by Sellbird's agents. They are for the agent you drive Sellbird with (Claude Code, Codex and others, through `sellbird mcp`), which reads them when it does the work they describe:
+
+- **`posting_to_social.md`**: how to use the social playbooks. Draft, wait for approval, post only the exact approved text
+- **`social_*.md`**: the playbooks themselves (finished work, customer questions, what we learned, local and seasonal, in their words). Each is switched on in the dashboard before it is used. Add your own with the same four header lines
+- **`brand_mentions.md`**: sorting the mentions Sellbird finds, drafting replies the user posts themselves, and what never to do with text a stranger wrote
 
 ## Auto-Generated Skills
 

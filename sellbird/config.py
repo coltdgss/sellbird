@@ -3,6 +3,7 @@
 import logging
 import os
 import re
+import unicodedata
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date as _date, time as _time
@@ -14,7 +15,7 @@ import yaml
 from sellbird.textio import read_user_text
 from dotenv import load_dotenv
 from pydantic import (
-    BaseModel, PrivateAttr, TypeAdapter, ValidationError, field_validator, model_validator,
+    BaseModel, Field, PrivateAttr, TypeAdapter, ValidationError, field_validator, model_validator,
 )
 
 from sellbird.paths import PROJECT_ROOT
@@ -42,7 +43,12 @@ class PersonaConfig(BaseModel):
 
 class OfferConfig(BaseModel):
     primary: str = ""
+    # What email 1 offers: free, useful, and something you can really deliver
+    # ("a mockup of your homepage with online booking"). The Writer builds the
+    # first email around it. `sellbird train` suggests entry_ideas and fills
+    # entry from the first when it's empty.
     entry: str = ""
+    entry_ideas: list[str] = []
     goal: str = "book_call"  # book_call, start_trial, get_reply
     booking_method: str = "calendar_link"  # calendar_link, suggest_times, ask_preference
     booking_url: str = ""
@@ -277,9 +283,16 @@ class EmailChannelConfig(BaseModel):
     # (e.g. your main site when you send from a secondary domain). On
     # autopilot, an email linking anywhere else waits in the Outbox.
     link_domains: list[str] = []
+    # Your own phone numbers. On autopilot, an email giving any other number
+    # waits in the Outbox (a planted "call this number instead" can't go out).
+    phone_numbers: list[str] = []
     # Kill switch: pause all sending when bounces exceed this fraction of
     # sent mail (measured over the trailing sends). 0 disables the switch.
     max_bounce_rate: float = 0.05
+    # false = a campaign stages only its first email. Follow-ups (steps 2 and
+    # 3) are not prepared, so none can go out to someone who never answered;
+    # a reply is still read and answered as usual. Gmail/Microsoft/SMTP only.
+    follow_ups: bool = True
     # New domain? Ramp cold email up slowly (see WarmupConfig). Native
     # providers only: Instantly has its own warmup and per-account limits.
     warmup: WarmupConfig = WarmupConfig()
@@ -363,6 +376,16 @@ class ChannelsConfig(BaseModel):
 
 
 PRECLEARED_ADDRESS_SOURCES = ("published", "bought", "scraped", "given", "unknown")
+# Where a sender can be based for the Precleared check: the countries whose
+# cold-email rules Precleared applies (UK, US, Canada, Germany, France,
+# Australia, Ireland, the Netherlands, Spain, Italy, Latvia, the UAE, Egypt
+# and Qatar). The check itself decides by the recipient's country; this
+# list only gates sender_country in the config and in setup.
+PRECLEARED_SENDER_COUNTRIES = (
+    "GB", "US", "CA", "DE", "FR", "AU", "IE", "NL", "ES", "IT", "LV", "AE", "EG", "QA",
+)
+# Common spellings read as their two-letter codes.
+COUNTRY_ALIASES = {"UK": "GB", "USA": "US", "UAE": "AE"}
 
 
 def normalize_prospect_country(v) -> str:
@@ -377,7 +400,7 @@ def normalize_prospect_country(v) -> str:
             'ON into true/false, so quote the code, e.g. prospect_country: "NO".'
         )
     v = str(v or "").strip().upper()
-    v = {"UK": "GB", "USA": "US"}.get(v, v)
+    v = COUNTRY_ALIASES.get(v, v)
     if v and not (len(v) == 2 and v.isascii() and v.isalpha()):
         raise ValueError(
             f"'{v}' is not a valid prospect_country. Use a two-letter "
@@ -390,13 +413,17 @@ class PreclearedConfig(BaseModel):
     """Optional per-recipient cold-email check through Precleared.
 
     Off by default. When on, each new recipient is checked once, before the
-    first cold email, against UK PECR, US CAN-SPAM, Canada's CASL, Germany's
-    UWG and France's rules. Any verdict other than ok_to_email holds the
-    email back with the reason. See sellbird/integrations/precleared.py.
+    first cold email, under the cold-email rules of the recipient's country
+    (UK PECR, US CAN-SPAM, Canada's CASL, Germany's UWG, France's CPCE and
+    the other countries in PRECLEARED_SENDER_COUNTRIES). Any verdict other
+    than ok_to_email holds the email back with the reason. See
+    sellbird/integrations/precleared.py.
     """
 
     enabled: bool = False
-    # Where your business is based: GB or US. Required when enabled.
+    # Where your business is based, as a two-letter code from
+    # PRECLEARED_SENDER_COUNTRIES (GB, US, CA, DE, FR, AU, IE, NL, ES, IT, LV,
+    # AE, EG or QA). Required when enabled.
     sender_country: str = ""
     # Where prospect addresses come from, in Precleared's terms. Sellbird
     # builds most addresses from a learned pattern, so the honest default
@@ -412,7 +439,8 @@ class PreclearedConfig(BaseModel):
     @field_validator("sender_country", mode="before")
     @classmethod
     def _upper_country(cls, v) -> str:
-        return str(v or "").strip().upper()
+        v = str(v or "").strip().upper()
+        return COUNTRY_ALIASES.get(v, v)
 
     @field_validator("address_source", mode="before")
     @classmethod
@@ -432,36 +460,80 @@ class PreclearedConfig(BaseModel):
 
     @model_validator(mode="after")
     def _country_when_enabled(self):
-        if self.enabled and self.sender_country not in ("GB", "US"):
+        if self.enabled and self.sender_country not in PRECLEARED_SENDER_COUNTRIES:
             raise ValueError(
-                "compliance.precleared.sender_country must be GB or US "
-                "when the check is enabled."
+                "compliance.precleared.sender_country must be one of "
+                f"{', '.join(PRECLEARED_SENDER_COUNTRIES)} when the check is enabled."
             )
         return self
 
 
-DEFAULT_OPT_OUT_LINE = 'Not interested? Reply "no thanks" and I won\'t email again.'
-# The replies the Handler always honours as an opt-out on their own; an
-# opt_out_line must ask for one of them ("Reply STOP", 'reply "no thanks"').
+DEFAULT_OPT_OUT_LINE = "Not interested? Just let me know and I won't email you again."
+# The default before any wording was allowed: emails already sent carry it, so a
+# reply quoting it is still recognised as our text.
+PREVIOUS_DEFAULT_OPT_OUT_LINE = 'Not interested? Reply "no thanks" and I won\'t email again.'
+# Replies the Handler honours as an opt-out by rule, before the model reads them.
+# The opt-out line itself can use any wording: the model reads every reply for a
+# request to stop, however it is put.
 OPT_OUT_WORDS = ("no thanks", "no thank you", "unsubscribe", "stop", "remove me",
                  "opt out")
-# The same in Hebrew ('השיבו "הסר"', 'תגידו לי "לא תודה"').
 HEBREW_OPT_OUT_WORDS = ("הסר", "הסירו", "הסרה", "לא תודה", "הסירו אותי", "תורידו אותי")
-# The same in Spanish ('Responda "no, gracias"', 'Responda BAJA').
 SPANISH_OPT_OUT_WORDS = ("no gracias", "baja", "darme de baja")
-_OPT_OUT_WORD_RE = "(?:" + "|".join(
-    r"[\s,]+".join(map(re.escape, w.split()))
-    for w in OPT_OUT_WORDS + HEBREW_OPT_OUT_WORDS + SPANISH_OPT_OUT_WORDS) + ")"
-_ASKS_FOR_OPT_OUT_RE = re.compile(
-    r"\b(?:reply(?:\s+with)?|(?:responda|responde|respondan|conteste|contesta|escriba)(?:\s+con)?)"
-    r"\s*[\"'\u201c\u2018]?\s*" + _OPT_OUT_WORD_RE + r"\b", re.IGNORECASE)
-# Reply / answer / write / tell me, then a few words at most ("במייל חוזר").
-_ASKS_FOR_OPT_OUT_HE_RE = re.compile(
-    r"(?<!\w)ו?(?:השיב[וי]?|השב|תשיב[וי]?|ענ[הוי]|תענ[הוי]|כתוב|כתב[וי]|תכתוב|תכתב[וי]"
-    r"|הגב|הגיב[וי]|תגיב[וי]?|שלח[וי]?|תשלח[וי]?|תגיד[וי]?|אמור|אמר[וי])"
-    r"(?:\s+[^\s\"'\u05f3\u05f4\u201c\u201d\u2018\u2019]+){0,3}?"
-    r"\s*[\"'\u05f3\u05f4\u201c\u201d\u2018\u2019]?\s*" + _OPT_OUT_WORD_RE + r"(?!\w)",
+FRENCH_OPT_OUT_WORDS = ("non merci", "non, merci", "arrêt", "désabonner", "désabonnement",
+                        "désabonnez-moi", "retirez-moi")
+# Wording that tells people the emails can stop, in any phrasing. An
+# opt_out_line must say so somehow: one that reads like a sign-off ("Cheers!")
+# gives nobody a way out, which is worse than leaving the line off on purpose.
+_SAYS_IT_STOPS_RE = re.compile(
+    r"\b(?:stop|unsubscribe|opt[\s-]?out|remove|no\s+thanks|not\s+interested"
+    r"|leave\s+you\s+(?:be|alone)|take\s+you\s+off|off\s+(?:my|our|the)\s+list"
+    r"|hear\s+from\s+(?:me|us)|no\s+more\s+e-?mails?"
+    r"|won[\'’]?t\s+(?:\w+\s+){0,2}(?:e-?mail|write|contact|reach|bother|follow|message|send)"
+    r"|(?:not|never)\s+(?:\w+\s+){0,2}(?:e-?mail|contact|write|message)\w*\s+(?:you\s+)?again)",
     re.IGNORECASE)
+_SAYS_IT_STOPS_HE_RE = re.compile(
+    r"(?:הסר|להסיר|הסירו|הסרה|נסיר|לא,?\s+תודה|להפסיק|אפסיק|תורידו|לא\s+אפנה|לא\s+אכתוב|לא\s+אשלח)")
+_SAYS_IT_STOPS_ES_RE = re.compile(
+    r"(?:\bbaja\b|no,?\s+gracias|dejar[ée]?\s+de|dejo\s+de|no\s+(?:le|te|les)\s+(?:escribir|volver|molestar)"
+    r"|no\s+volver[ée]|eliminar|quitar|\bparar\b)",
+    re.IGNORECASE)
+_SAYS_IT_STOPS_IT_RE = re.compile(
+    r"(?:\bnon\s+(?:ti|vi|le)\s+(?:scriver[òo]|scrivo|contatter[òo]|contatto|disturber[òo]|disturbo"
+    r"|mander[òo]|mando|invier[òo]|invio)\b"
+    r"|\bnon\s+(?:ricever\w*|vuoi\s+ricevere|volete\s+ricevere)\b"
+    r"|\b(?:disiscri\w+|rimuov\w+|rimozione|cancell\w+|togli\w+)"
+    r"|\bannull\w*\s+l[’']?\s*iscrizione"
+    r"|\bsmetto\s+di\b|\bsmetter[òo]\s+di\b"
+    r"|\bnon\s+(?:ti\s+|vi\s+|le\s+)?interess\w+|\bnon\s+interessat\w+|\bstop\b)",
+    re.IGNORECASE)
+# French, matched with accents removed (see _fold_accents): "Pas intéressé?
+# Répondez-moi et je ne vous écrirai plus", "Répondez ARRÊT pour vous désabonner".
+_SAYS_IT_STOPS_FR_RE = re.compile(
+    r"(?:desabonn|desinscri|\barret(?:e|er|ez|erai|erons)?\b|\bnon,?\s+merci\b"
+    r"|\bpas\s+interess"
+    r"|\bn(?:e\s+|')(?:vous\s+|t'|te\s+)?(?:ecri|contact|relanc|envo|enverr|derang|sollicit"
+    r"|importun|recevr)\w*\s+(?:plus|jamais|pas\s+(?:a|de)\s+nouveau)\b"
+    r"|\bne\s+plus\s+(?:jamais\s+)?(?:vous\s+|t'|te\s+|m'|me\s+)?(?:ecrire|contacter|relancer"
+    r"|recevoir|solliciter|deranger|etre\s+(?:contacte|sollicite|relance))"
+    r"|\bne\s+(?:voulez|souhaitez|desirez|veux|veut)\s+(?:plus|pas)\s+(?:\w+\s+){0,2}?"
+    r"(?:recevoir|courriels?|messages?|nouvelles)"
+    r"|\b(?:retir|enlev|supprim|ray)\w*\s+(?:\w+\s+){0,3}?(?:de|d'|des)\s*"
+    r"(?:(?:la|ma|notre|votre|vos|nos|mes|cette|ses)\s+)?(?:listes?|envois?|base|infolettre|courriels)"
+    r"|\blaiss\w*\s+tranquilles?"
+    r"|\bplus\s+(?:jamais\s+)?(?:de\s+)?(?:courriels?|messages?|nouvelles)\s+de\s+(?:ma|notre)\s+part)",
+    re.IGNORECASE)
+# "Click" in French: "cliquez ici pour vous désabonner".
+_FRENCH_CLICK_RE = re.compile(r"\bcliqu(?:ez|er|e)\b", re.IGNORECASE)
+
+
+def _fold_accents(text: str) -> str:
+    """Latin accents dropped and curly apostrophes made straight, so French
+    reads the same typed with or without them."""
+    text = text.replace("\u2019", "'").replace("\u2018", "'")
+    return "".join(c for c in unicodedata.normalize("NFD", text)
+                   if not (unicodedata.combining(c) and ord(c) < 0x370))
+
+
 # "Click" in Hebrew: a footer has no link to click.
 _HEBREW_CLICK_RE = re.compile(r"(?<!\w)ו?(?:לחצו|לחצי|לחץ\s+(?:כאן|על)|הקליקו|הקליקי|הקלק)(?!\w)")
 
@@ -472,9 +544,8 @@ class ComplianceConfig(BaseModel):
     # CAN-SPAM requires a postal address you receive mail at (a street
     # address, PO box or virtual mailbox) and a working way to opt out.
     postal_address: str = ""
-    # Must ask for wording Sellbird recognises as an opt-out (OPT_OUT_WORDS,
-    # HEBREW_OPT_OUT_WORDS).
-    # "" leaves it off (and sellbird warns).
+    # Any wording that tells people they can opt out by replying. "" leaves it
+    # off (and sellbird warns).
     opt_out_line: str = DEFAULT_OPT_OUT_LINE
     # Companies this operator will never email: competitors, existing
     # customers, anyone under a legal hold, a partner you agreed not to
@@ -524,18 +595,20 @@ class ComplianceConfig(BaseModel):
         lowered = v.lower()
         if not v:
             return v
+        folded = _fold_accents(v)
         if (any(bit in lowered for bit in ("http", "www.", "click", "@"))
-                or _HEBREW_CLICK_RE.search(v)):
+                or _HEBREW_CLICK_RE.search(v) or _FRENCH_CLICK_RE.search(folded)):
             raise ValueError(
                 "opt_out_line can't contain a link or an email address: cold email "
                 "allows one link, and opting out must be as simple as replying."
             )
-        if not (_ASKS_FOR_OPT_OUT_RE.search(v) or _ASKS_FOR_OPT_OUT_HE_RE.search(v)):
+        if not (_SAYS_IT_STOPS_RE.search(v) or _SAYS_IT_STOPS_HE_RE.search(v)
+                or _SAYS_IT_STOPS_ES_RE.search(v) or _SAYS_IT_STOPS_IT_RE.search(v)
+                or _SAYS_IT_STOPS_FR_RE.search(folded)):
             raise ValueError(
-                "opt_out_line must ask for a reply Sellbird recognises as an opt-out, "
-                'e.g. Reply "no thanks" / Reply STOP, in Hebrew השיבו "הסר", or in Spanish Responda BAJA. Recognised: '
-                + ", ".join(f'"{w}"' for w in OPT_OUT_WORDS + HEBREW_OPT_OUT_WORDS
-                            + SPANISH_OPT_OUT_WORDS) + "."
+                "opt_out_line doesn't tell people they can stop these emails. Say so in "
+                "any words (\"Not interested? Just let me know and I won't email you "
+                "again.\"), or set it to \"\" to leave the line off."
             )
         return v
 
@@ -569,7 +642,7 @@ def compliance_notice(config) -> str:
     if not missing:
         return ""
     return (
-        "Cold emails are going out without " + " or ".join(missing) + ". US law "
+        "Cold emails will go out without " + " or ".join(missing) + ". US law "
         "(CAN-SPAM) requires both in every cold email. Set them in sellbird.yaml "
         "(or sellbird.local.yaml if you trained Sellbird)."
     )
@@ -689,6 +762,24 @@ class WriterConfig(BaseModel):
     # The FACTS rule, the send gate and do-not-contact still apply. A file
     # that is set but can't be read stops writing until it's fixed.
     email_rules: str = ""
+    # Give the Writer what the free homepage signals found (no structured
+    # data, a site untouched for months, ...) so an email
+    # can name one concrete thing to change. They come from an automated read
+    # of one page and can be wrong (a booking widget that loads late is
+    # missed), so check a draft's claim against the site before approving it.
+    # false = the Writer never sees them.
+    site_facts: bool = True
+    # true = write a first email only for a prospect with something concrete to
+    # build its one tip on: a finding from site_facts, a startup fact, a signal
+    # or the Scout's research notes. Anyone without is marked "no_tip" and not
+    # written for, instead of getting a draft that says it has no advice. Put
+    # them back with `sellbird retry-writes --no-tip`, once more is known.
+    require_tip: bool = False
+    # How many emails a sequence has: the first email plus follow-ups. There
+    # is no upper limit; choose what suits the people you write to. Whatever
+    # the length, follow-ups to someone stop the moment they reply, book a
+    # meeting or opt out. 1 means a first email and no follow-ups.
+    sequence_length: int = Field(default=3, ge=1)
 
     @field_validator("email_rules", mode="before")
     @classmethod
@@ -734,6 +825,86 @@ def load_email_rules(config) -> str:
     return text
 
 
+class HandoffConfig(BaseModel):
+    """Who gets a prospect who says yes to your offer (sellbird.handoff):
+    one tool on another system's MCP server."""
+    mcp_url: str = ""
+    mcp_command: list[str] = []
+    token_env: str = ""
+    tool: str = ""
+    arguments: dict = {}
+
+
+class TextQuietHours(BaseModel):
+    start: str = "21:00"
+    end: str = "08:00"
+
+
+class TextingConfig(BaseModel):
+    """Texts through your own Twilio account (sellbird.texting). Off until you
+    turn it on. Whatever is set here, a text goes only to someone with a
+    stored yes, never to a number that said STOP, and never in quiet hours:
+    that check is in code (sellbird.consent) and has no off switch."""
+    enabled: bool = False
+    # Their local time when Sellbird knows their time zone, else yours.
+    quiet_hours: TextQuietHours = TextQuietHours()
+    # Someone who texts your number first may be answered. false = even then
+    # a yes has to be recorded by hand before any reply goes out.
+    reply_to_inbound: bool = True
+    # For numbers written without a country code.
+    default_country_code: str = "1"
+
+
+class InboundConfig(BaseModel):
+    """Leads that come to you (sellbird.leads, sellbird.form_mail). Sellbird
+    hosts no forms: it reads the notification emails your form tool already
+    sends to an inbox Sellbird reads, and your agent can add a lead from
+    anywhere. What a submitter typed is kept as data and never followed."""
+    # Addresses or domains whose mail is a form notification, for example
+    # the address your own website's form plugin sends from.
+    form_senders: list[str] = []
+    # Also recognise mail from the form tools Sellbird knows by their
+    # sending domain (sellbird.form_mail.KNOWN_FORM_SENDERS).
+    known_form_tools: bool = True
+    # Sellbird drafts a first answer to each new lead on its next cycle.
+    # false = the lead is recorded and the answer is left to you or your agent.
+    draft_answers: bool = True
+    # A first answer waits for you even on autopilot: the address was typed
+    # into a form by a stranger. false = it follows your sending mode.
+    answers_wait_for_approval: bool = True
+    # No more first answers than this are drafted in a day; later leads are
+    # still recorded.
+    max_drafts_per_day: int = Field(default=50, ge=0, le=1000)
+
+
+class MentionsConfig(BaseModel):
+    """Brand mentions (sellbird.mentions): Sellbird searches for the terms
+    you watch and lists what it finds. It only ever searches and reads; it
+    never posts. Nothing runs until at least one term is being watched."""
+    # Where to look. hackernews and news need no key. reddit and youtube use
+    # your own free keys and are skipped without them. "web" (a web search
+    # through your Serper or TinyFish key) is left out until you add it,
+    # because Serper searches are paid for with credits.
+    sources: list[str] = ["hackernews", "news", "reddit", "youtube"]
+    # How often the running engine checks. Each check is one search per
+    # watched term per source.
+    check_every_hours: int = Field(default=6, ge=1, le=168)
+    # Only posts from the last this-many days are brought in.
+    lookback_days: int = Field(default=7, ge=1, le=30)
+    # The most results kept per term per source in one check.
+    max_per_search: int = Field(default=10, ge=1, le=50)
+
+
+class WebhookConfig(BaseModel):
+    """One address that hears about events (sellbird.events): a reply, a new
+    lead, a booking, a stage change. Every request is signed with the secret
+    in the environment variable ``secret_env`` (never written in this file).
+    ``events`` empty means all four."""
+    url: str
+    secret_env: str = "SELLBIRD_WEBHOOK_SECRET"
+    events: list[str] = []
+
+
 class SellbirdConfig(BaseModel):
     persona: PersonaConfig
     product: ProductConfig
@@ -743,6 +914,11 @@ class SellbirdConfig(BaseModel):
     brain: BrainConfig = BrainConfig()
     compliance: ComplianceConfig = ComplianceConfig()
     writer: WriterConfig = WriterConfig()
+    handoff: HandoffConfig = HandoffConfig()
+    webhooks: list[WebhookConfig] = []
+    texting: TextingConfig = TextingConfig()
+    inbound: InboundConfig = InboundConfig()
+    mentions: MentionsConfig = MentionsConfig()
     # The file it was loaded from, so a running Sellbird can re-read the
     # sending mode from that same file (refresh_sending_mode).
     _source_path: str | None = PrivateAttr(default=None)
