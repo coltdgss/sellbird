@@ -1,0 +1,204 @@
+"""How Sellbird runs the Antigravity CLI (``agy``) headlessly with no tools.
+
+Mirrors ``claude_runtime.py``: every call runs in a fresh empty temporary
+directory with slash commands/skills disabled, strict tool denials via a
+session-only ``--settings`` file, and the prompt delivered via stdin
+(``--input-format stream-json --output-format stream-json``) so prompts
+never hit argv length limits or appear in process listings.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from contextlib import contextmanager
+from pathlib import Path
+
+REQUIRED_FLAGS = (
+    "--input-format",
+    "--output-format",
+    "--disable-slash-commands",
+    "--settings",
+)
+
+HELP_TIMEOUT_SECONDS = 30
+_PLATFORM = sys.platform
+
+_capable: dict[tuple, bool] = {}
+_capable_lock = threading.Lock()
+
+INSTALL_HINT = (
+    "Install Antigravity CLI ('agy') and sign in by running 'agy' once in a terminal."
+)
+
+# Restrict all workspace/shell/network/MCP tools so untrusted prospect data
+# passed to Sellbird prompts cannot trigger side effects.
+_ISOLATED_SETTINGS = {
+    "toolPermission": "strict",
+    "enableTerminalSandbox": False,
+    "permissions": {
+        "deny": [
+            "run_command",
+            "write_file",
+            "edit_file",
+            "read_file",
+            "call_mcp_tool",
+            "invoke_subagent",
+            "search_web",
+            "list_resources",
+            "read_resource",
+            "swarm",
+        ]
+    },
+}
+
+
+class AgyRuntimeError(Exception):
+    """The Antigravity CLI can't be used safely until the operator acts."""
+
+    def __init__(self, message: str, *, kind: str = "setup"):
+        super().__init__(message)
+        self.kind = kind
+
+
+def _locate(env: dict | None = None) -> str | None:
+    """Find the ``agy`` executable on PATH or in ``~/.gemini/bin``."""
+    path = (env if env is not None else os.environ).get("PATH")
+    found = shutil.which("agy", path=path)
+    if found:
+        return found
+    name = "agy.exe" if _PLATFORM == "win32" else "agy"
+    candidate = Path.home() / ".gemini" / "bin" / name
+    if candidate.is_file():
+        return str(candidate)
+    return None
+
+
+def fingerprint(env: dict | None = None) -> tuple | None:
+    """Identity of the installed ``agy`` binary for preflight caching."""
+    exe = _locate(env)
+    if not exe:
+        return None
+    try:
+        st = Path(exe).stat()
+        return (exe, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (exe,)
+
+
+def check_cli(env: dict | None = None) -> str:
+    """Verify ``agy`` is installed and supports headless stream-json + settings flags."""
+    exe = _locate(env)
+    if not exe:
+        raise AgyRuntimeError(f"Antigravity CLI ('agy') not found. {INSTALL_HINT}")
+
+    fp = fingerprint(env)
+    with _capable_lock:
+        if fp is not None and _capable.get(fp):
+            return exe
+
+    try:
+        res = subprocess.run(
+            [exe, "--help"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=HELP_TIMEOUT_SECONDS,
+        )
+    except OSError as e:
+        raise AgyRuntimeError(f"Could not run Antigravity CLI ({exe}): {e}") from e
+    except subprocess.TimeoutExpired as e:
+        raise AgyRuntimeError("Antigravity CLI (--help) timed out.") from e
+
+    help_text = (res.stdout or "") + "\n" + (res.stderr or "")
+    missing = [flag for flag in REQUIRED_FLAGS if flag not in help_text]
+    if missing:
+        raise AgyRuntimeError(
+            f"Antigravity CLI ({exe}) is missing required flags: {', '.join(missing)}."
+        )
+
+    if fp is not None:
+        with _capable_lock:
+            _capable[fp] = True
+    return exe
+
+
+@contextmanager
+def isolated_cwd():
+    """Fresh empty temp directory + session settings file for one ``agy`` call."""
+    with tempfile.TemporaryDirectory(prefix="sellbird-agy-") as tmp:
+        settings_path = Path(tmp) / "agy-settings.json"
+        settings_path.write_text(json.dumps(_ISOLATED_SETTINGS), encoding="utf-8")
+        yield tmp, str(settings_path)
+
+
+def runtime_env(cwd: str) -> dict[str, str]:
+    """Environment for the isolated ``agy`` child process."""
+    env = dict(os.environ)
+    env["PWD"] = cwd
+    return env
+
+
+def build_command(
+    executable: str,
+    model: str = "",
+    effort: str = "",
+    settings_path: str = "",
+) -> list[str]:
+    """Build headless stream-json command for ``agy``."""
+    cmd = [
+        executable,
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--disable-slash-commands",
+    ]
+    if settings_path:
+        cmd.extend(["--settings", settings_path])
+    if model:
+        cmd.extend(["--model", model])
+    if effort:
+        cmd.extend(["--effort", effort])
+    return cmd
+
+
+def encode_prompt(prompt: str) -> bytes:
+    """Encode one user turn in Antigravity CLI stream-json format."""
+    return (json.dumps({"event": "user", "message": {"content": prompt}}) + "\n").encode("utf-8")
+
+
+def parse_stream_json(raw: str) -> tuple[str, dict | None]:
+    """Extract final ``(response_text, result_payload)`` from NDJSON output."""
+    result_obj = None
+    fallback_chunks: list[str] = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            evt = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(evt, dict):
+            continue
+        if evt.get("event") == "result" and isinstance(evt.get("result"), dict):
+            result_obj = evt["result"]
+        elif evt.get("event") == "step_update":
+            su = evt.get("step_update")
+            if isinstance(su, dict) and su.get("step_type") == "agent_response":
+                delta = su.get("text_delta")
+                if isinstance(delta, str):
+                    fallback_chunks.append(delta)
+
+    if result_obj is not None:
+        return str(result_obj.get("response") or ""), result_obj
+    if fallback_chunks:
+        return "".join(fallback_chunks), None
+    return raw, None
