@@ -7,6 +7,25 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Changed
+
+- **A first email can name the role a company is hiring for.** Profiling
+  read open roles off the job board a company's site links to (Greenhouse,
+  Lever, Ashby, Workable) and off its careers page, but the Writer never saw
+  them, so an email to a company with two open office manager postings
+  mentioned neither. Email 1's facts now carry the roles that are current:
+  only the latest sighting, and none when the board now lists no matching
+  role, a later read of the site didn't see them again, or they were read
+  over 120 days ago. Board roles come first, newest posting first, at most
+  three, each with its location and posting date when the board gives them
+  and where it was found; a posting over two months old is marked as maybe
+  filled. A careers-page line counts only when it names one of your
+  `icp.hiring_signals` roles (else `icp.titles`) and reads like a job title,
+  never a button ("Apply Now"), a person's name and title, or a sentence from
+  a job description. An open role counts as something to write about under
+  `writer.require_tip`, and `writer.site_facts: false` doesn't hide it. The
+  sequence template shared by a batch never gets a company's roles.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading

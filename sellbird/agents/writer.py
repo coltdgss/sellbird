@@ -15,11 +15,13 @@ import re
 from datetime import datetime, timezone
 
 from sellbird.brain import Brain
+from sellbird.collectors.ats import role_keywords
 from sellbird.config import EmailRulesError, SellbirdConfig, compliance_of, load_email_rules
 from sellbird.email_style import (
     BREAKUP_MAX_WORDS, FIRST_EMAIL_MAX_WORDS, FOLLOW_UP_MAX_WORDS,
     style_problems, tidy, with_sign_off,
 )
+from sellbird.hiring_facts import hiring_facts
 from sellbird.humanize import humanize, humanizer_enabled
 from sellbird.integrations.mail_provider import NATIVE_PROVIDERS
 from sellbird.models.campaign import Campaign, EmailStep
@@ -387,15 +389,25 @@ class Writer:
             return []
         return await site_facts(getattr(self, "state", None), company_id)
 
+    async def _hiring_facts(self, company_id) -> list[str]:
+        """The roles the company is hiring for now (sellbird.hiring_facts).
+
+        Not switched off by writer.site_facts: these are postings the company
+        published, not a guess from reading its homepage."""
+        keywords = role_keywords(getattr(self.config, "icp", None))
+        return await hiring_facts(getattr(self, "state", None), company_id, keywords)
+
     async def _has_tip_basis(self, prospect) -> bool:
         """Does the Writer have something concrete to build its one tip on?
 
-        A homepage finding, a startup fact, a buying signal or the Scout's
-        research notes. A failed read counts as "nothing known".
+        A homepage finding, an open role, a startup fact, a buying signal or
+        the Scout's research notes. A failed read counts as "nothing known".
         """
         if (prospect.personalization_notes or "").strip():
             return True
         if await self._site_facts(prospect.company_id):
+            return True
+        if await self._hiring_facts(prospect.company_id):
             return True
         if await self._startup(prospect.company_id):
             return True
@@ -586,6 +598,8 @@ class Writer:
                 facts.append(
                     f"- Signal ({signal.get('type', 'signal')}): {signal.get('detail', '')}"
                 )
+        # An open role is the strongest hook there is (signal_playbook.md).
+        facts.extend(await self._hiring_facts(prospect.company_id))
         facts.extend(await self._site_facts(prospect.company_id))
         if prospect.personalization_notes:
             facts.append(f"- Research notes: {prospect.personalization_notes}")
@@ -665,7 +679,9 @@ Return ONLY JSON: {{"subject": "...", "body": "..."}}"""
     async def _write_sequence(self, prospects: list) -> list[EmailStep]:
         """Ask the brain to write a sequence of writer.sequence_length emails."""
         length = self._sequence_length()
-        # Build context about the prospects
+        # Build context about the prospects. A company's open roles stay out:
+        # this template goes to the whole batch, so one company's posting
+        # would reach everyone in it. Email 1 names the role, per prospect.
         prospect_summary = "\n".join(
             f"- {p.full_name()}, {p.title} at {p.company}"
             + (f" | Notes: {p.personalization_notes}" if p.personalization_notes else "")
