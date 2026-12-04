@@ -9,6 +9,11 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A chain's branches count as one company for stop-on-reply.** Branches
+  found as separate businesses (each its own site or listing page) often all
+  use inboxes at the head office's domain. A reply from one branch now stops
+  the follow-ups to the others, when that domain is a company Sellbird knows.
+
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new
