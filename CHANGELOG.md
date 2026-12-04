@@ -9,6 +9,13 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **An expired `~/.claude/.credentials.json` no longer hides the live Claude
+  login.** The quota reader took the first token it found, and an old
+  credentials file left from an earlier install won over the macOS keychain
+  item Claude Code keeps refreshed. Anthropic answered 401 and Sellbird fell
+  back to counting its own calls, so the loop could sleep for hours while the
+  plan had room. Expired tokens are now passed over for a live one.
+
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new
