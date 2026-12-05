@@ -165,6 +165,16 @@ function formatDate(d) {
   } catch { return escHtml(d); }
 }
 
+// When an Outbox email goes. A follow-up whose previous step hasn't gone out
+// waits for it, so it has no clock time yet: "3 days after step 1".
+function sendsWhen(r) {
+  if (r && r.after_step) {
+    const days = r.after_days || 1;
+    return days + (days === 1 ? ' day' : ' days') + ' after step ' + r.after_step;
+  }
+  return formatDate(r && r.send_at);
+}
+
 // ── Small render helpers ──
 
 // The sprite in index.html holds every icon; this just references one.
@@ -2107,7 +2117,7 @@ async function loadOutbox() {
   list.innerHTML = '<div class="secs one">' +
     table('Approved and scheduled', data.approved, [
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
-      ['Sends', r => r.status === 'sending' ? badge(r.status) : escHtml(formatDate(r.send_at)), true, true],
+      ['Sends', r => r.status === 'sending' ? badge(r.status) : escHtml(sendsWhen(r)), true, true],
     ], go('See the calendar', "goTab('calendar')")) +
     table('Recently sent', data.sent, [
       ['To', r => r.to_email], ['Step', r => r.step], ['Subject', r => r.subject],
@@ -2333,7 +2343,7 @@ function renderDraft(it) {
         (why.role ? ' ' + escHtml(why.role) + '.' : '') + '</div></div>' +
       (held ? '<div class="banner wait">' + icon('alert') + '<div><b>Sellbird held this instead of sending it</b>' +
         '<p>' + escHtml(held) + '. Read it first: text from a website or an email can try to steer what Sellbird writes.</p></div></div>' : '') +
-      '<p class="draft-to">To ' + escHtml(it.to_email) + ' · sends ' + escHtml(formatDate(it.send_at)) + '</p>' +
+      '<p class="draft-to">To ' + escHtml(it.to_email) + ' · sends ' + escHtml(sendsWhen(it)) + '</p>' +
       draft + (added ? '<div class="desk-footer" title="Added when it sends">' + escHtml(added) + '</div>' : '') +
       '<div class="draft-acts">' + acts + '</div>' +
     '</div></div></div></div></div>';
