@@ -2695,6 +2695,32 @@ def _in(ids) -> str:
     return ",".join("?" for _ in ids)
 
 
+async def _with_follow_up_wait(items: list[dict]) -> list[dict]:
+    """A follow-up whose previous step hasn't gone out has no real send time
+    yet: the sender holds it until that step is sent, then waits the
+    sequence's delay (Sender._follow_up_order). Its planned send_at can even
+    fall before the step it follows, so mark it with ``after_step`` and
+    ``after_days`` and the Outbox shows "3 days after step 1" instead."""
+    state = _state()
+    for item in items:
+        if item.get("kind") != "sequence" or int(item.get("step") or 1) <= 1:
+            continue
+        prev = await state.get_previous_step(item)
+        if not prev or prev["status"] not in ("pending_review", "approved", "sending"):
+            continue
+        delay = await state.get_step_delay_days(item.get("campaign_id"), item["step"])
+        if delay is None:  # campaign unknown: the sender keeps the planned spacing
+            try:
+                gap = (datetime.fromisoformat(str(item["send_at"]))
+                       - datetime.fromisoformat(str(prev["send_at"])))
+                delay = round(gap.total_seconds() / 86400)
+            except (TypeError, ValueError):
+                delay = 1
+        item["after_step"] = int(prev["step"])
+        item["after_days"] = max(1, delay)  # never less than a day apart
+    return items
+
+
 async def _with_context(items: list[dict]) -> list[dict]:
     """Attach the campaign, company, contact and signals behind each draft."""
     if not items:
@@ -2778,14 +2804,15 @@ async def get_outbox_api():
         return {
             **_compliance_view(),
             "paused": await state.get_setting("sending_paused"),
-            "pending": await _with_context(
-                await state.get_outbox(status="pending_review", limit=100)),
+            "pending": await _with_follow_up_wait(await _with_context(
+                await state.get_outbox(status="pending_review", limit=100))),
             # The list stops at 100; the count is every one waiting.
             "pending_total": int((await query_db(
                 "SELECT COUNT(*) AS n FROM outbox WHERE status = 'pending_review'"))[0]["n"]),
             # Mail going out right now leads the list.
-            "approved": (await state.get_outbox(status="sending", limit=10)
-                         + await state.get_outbox(status="approved", limit=50)),
+            "approved": await _with_follow_up_wait(
+                await state.get_outbox(status="sending", limit=10)
+                + await state.get_outbox(status="approved", limit=50)),
             "sent": (await query_db(
                 "SELECT * FROM outbox WHERE status = 'sent' "
                 "ORDER BY sent_at DESC LIMIT 25")),

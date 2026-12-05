@@ -9,6 +9,13 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **The Outbox no longer shows a send time a follow-up won't keep.** A
+  follow-up queued behind a step that hasn't gone out waits for it and then
+  for the sequence's delay, so its planned time meant nothing yet: after a
+  pause or a late approval, step 3 could be listed a minute before step 2.
+  Those now read "3 days after step 2", in the scheduled list and on the
+  draft.
+
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new
