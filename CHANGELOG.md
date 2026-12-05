@@ -9,6 +9,38 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **Sellbird reads only its own `.env`.** Loading keys searched upward from
+  Sellbird's folder for any `.env`. So a checkout without one, such as a git
+  worktree inside another Sellbird checkout, quietly used the parent folder's
+  keys. The training run did the same. Both now read the `.env` in Sellbird's
+  own folder, next to `sellbird.yaml`, as `sellbird warmup`, `sellbird
+  trulyinbox` and `sellbird precleared-key` already did. Tests no longer read a
+  real `.env`, and every test puts environment variables back as it found
+  them, so one test's keys can't change another's result.
+
+- **What Sellbird sends from an SMTP mailbox shows in its Sent folder.**
+  An SMTP server only delivers mail; a mail app saves the copy you see in
+  Sent. Sellbird didn't, so its cold emails and replies never appeared there,
+  in webmail or on your phone. After each send it now saves a copy in the
+  folder the server flags as Sent (or one named Sent, Sent Items, Sent
+  Messages or Sent Mail), marked read. It skips the copy when the server
+  already filed one: Gmail, Microsoft 365 and Outlook always do, and any
+  server where the email is already in Sent by the time Sellbird looks. A copy
+  that can't be saved is logged and never fails the send. A mailbox with no
+  Sent folder is warned about once. `channels.email.save_to_sent: false`
+  turns it off.
+
+- **A reply you open first in your own mail app still stops its follow-ups.**
+  The SMTP + IMAP inbox read only unread mail and marked it read as it went,
+  so a reply opened on a phone, in webmail or in Apple Mail before the next
+  poll was never seen: its follow-ups kept sending and no answer was drafted.
+  Every poll now reads the last 7 days of the inbox, read or unread, like the
+  Microsoft reader, and skips what it already handled. It opens the inbox
+  read-only and never marks anything read, so your mail stays as you left it.
+  Each message is downloaded once (remembered by IMAP UID while Sellbird
+  runs), and a week holding more than 2,000 messages is refused rather than
+  read in part. Replies from the past week that were missed this way are
+  picked up on the first poll after upgrading.
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app
   password, a changed password) was logged and then reported as "no new

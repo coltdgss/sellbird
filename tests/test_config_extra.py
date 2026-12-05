@@ -1,5 +1,7 @@
 """Extra config coverage: YAML loading, validation errors, env parsing."""
 
+import os
+
 import pytest
 import yaml
 from pydantic import ValidationError
@@ -171,6 +173,42 @@ def test_load_env_reads_environment(monkeypatch):
     assert env.serper_api_key == "serp-456"
     assert env.tinyfish_api_key == "tiny-789"
     assert env.hunter_api_key == ""
+
+
+def test_load_env_never_reads_a_parent_folders_env(monkeypatch, tmp_path):
+    """A checkout without its own .env (a git worktree inside another
+    checkout, say) must not pick up the keys in a folder above it."""
+    import sys
+
+    import sellbird.config as config_mod
+
+    parent = tmp_path / "outer-checkout"
+    project = parent / ".claude" / "worktrees" / "feature"
+    project.mkdir(parents=True)
+    (parent / ".env").write_text("HUNTER_API_KEY=outer-key\n")
+    monkeypatch.setattr(config_mod, "ENV_FILE", project / ".env")
+    monkeypatch.delenv("HUNTER_API_KEY", raising=False)
+    # Where dotenv searches upward from the working folder (a REPL, a
+    # debugger, coverage), start that search inside the worktree.
+    monkeypatch.chdir(project)
+    monkeypatch.setattr(sys, "ps1", ">>> ", raising=False)
+
+    assert load_env().hunter_api_key == ""
+    assert "HUNTER_API_KEY" not in os.environ
+
+
+def test_load_env_reads_sellbirds_own_env_and_set_values_win(monkeypatch, tmp_path):
+    import sellbird.config as config_mod
+
+    env_file = tmp_path / ".env"
+    env_file.write_text("SERPER_API_KEY=from-file\nTINYFISH_API_KEY=from-file\n")
+    monkeypatch.setattr(config_mod, "ENV_FILE", env_file)
+    monkeypatch.delenv("SERPER_API_KEY", raising=False)
+    monkeypatch.setenv("TINYFISH_API_KEY", "already-set")
+
+    env = load_env()
+    assert env.serper_api_key == "from-file"
+    assert env.tinyfish_api_key == "already-set"
 
 
 def test_env_config_rejects_non_string():

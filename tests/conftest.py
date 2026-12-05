@@ -67,3 +67,34 @@ def _no_home_seeding(monkeypatch):
     import sellbird.home
 
     monkeypatch.setattr(sellbird.home, "seed_home", lambda home, source: [])
+
+
+# Tests never read a real .env (a developer's own keys, or a parent
+# checkout's when this one is a worktree inside it), and never leave
+# environment variables behind for the next test: the dashboard's key
+# saving, for one, writes what it saves into os.environ.
+@pytest.fixture(autouse=True)
+def _private_environment(monkeypatch, tmp_path):
+    import sellbird.config
+
+    monkeypatch.setattr(sellbird.config, "ENV_FILE", tmp_path / "no-dotenv" / ".env")
+    before = dict(os.environ)
+    yield
+    for key in set(os.environ) - set(before):
+        del os.environ[key]
+    for key, value in before.items():
+        if os.environ.get(key) != value:
+            os.environ[key] = value
+
+
+# An SMTP send also saves a copy to Sent over IMAP. Tests that send with a
+# stubbed aiosmtplib must not reach a real IMAP server for it; tests of IMAP
+# put their own fake server in place.
+@pytest.fixture(autouse=True)
+def _no_real_imap(monkeypatch):
+    from sellbird.integrations import smtp_mail
+
+    def refuse(*args, **kwargs):
+        raise OSError("tests never connect to a real IMAP server")
+
+    monkeypatch.setattr(smtp_mail.imaplib, "IMAP4_SSL", refuse)

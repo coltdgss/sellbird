@@ -32,6 +32,8 @@ channels:
       link: "https://yourdomain.example"
 ```
 
+**What Sellbird sent shows in your Sent folder.** Gmail and Microsoft 365 file every email in Sent themselves. An SMTP server only delivers mail; a mail app saves the copy you see in Sent. So after each SMTP send, Sellbird saves a copy in the mailbox's Sent folder over IMAP, marked read. It uses the folder the server flags as Sent, or else a top-level one named Sent, Sent Items, Sent Messages or Sent Mail. The send has already happened by then, so a copy that can't be saved is only logged. It never holds or fails an email. Sellbird skips the copy when the server already filed one (Gmail, Microsoft 365 and Outlook do, and so does any server where the email is already in Sent by the time Sellbird looks). `channels.email.save_to_sent: false` turns this off, for a server that files its own copy late enough to leave you two. Every inbox's sends are listed on the dashboard too, under **Recently sent** in the Outbox.
+
 ### Approval or autopilot
 
 Sellbird has two sending modes. The dashboard shows which one you're in at the

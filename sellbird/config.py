@@ -22,6 +22,9 @@ from sellbird.paths import PROJECT_ROOT
 
 logger = logging.getLogger("sellbird.config")
 
+# Credentials live in the home folder's .env, next to sellbird.yaml.
+ENV_FILE = PROJECT_ROOT / ".env"
+
 
 class ConfigError(Exception):
     """Raised when Sellbird's configuration is missing or invalid."""
@@ -302,6 +305,11 @@ class EmailChannelConfig(BaseModel):
     send_window: SendWindowConfig | None = None
     # A logo under every email (see SignatureConfig). Native providers only.
     signature: SignatureConfig = SignatureConfig()
+    # SMTP only: after each send, put a copy in the mailbox's Sent folder over
+    # IMAP, as a mail app does, so what Sellbird sent shows there. Skipped for
+    # servers that file their own copy (Gmail, Microsoft 365, Outlook). false
+    # turns it off, e.g. for a server that files a copy Sellbird can't see.
+    save_to_sent: bool = True
 
     @field_validator("warmup", mode="before")
     @classmethod
@@ -1068,9 +1076,17 @@ def load_brain_config(config_path: str | None = None) -> BrainConfig:
         )
 
 
+def load_env_file() -> None:
+    """Put the keys in Sellbird's own .env (ENV_FILE) into the environment.
+    Values already set win. Never a .env found by searching upward: a
+    checkout without one (a git worktree inside another checkout, say)
+    would pick up the parent folder's keys."""
+    load_dotenv(ENV_FILE)
+
+
 def load_env() -> EnvConfig:
-    """Load environment variables from .env file."""
-    load_dotenv()
+    """Environment variables, after reading Sellbird's .env (ENV_FILE)."""
+    load_env_file()
     env = EnvConfig(
         instantly_api_key=os.getenv("INSTANTLY_API_KEY", "").strip(),
         dataforseo_login=os.getenv("DATAFORSEO_LOGIN", "").strip(),
