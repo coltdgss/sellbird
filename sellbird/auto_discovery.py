@@ -29,6 +29,8 @@ import os
 import time
 from datetime import datetime, timezone
 
+from sellbird.pidfile import pid_alive
+
 logger = logging.getLogger("sellbird.auto_discovery")
 
 AUTO_KEY = "discovery_auto"
@@ -95,15 +97,9 @@ def _alive(pid) -> bool:
         pid = int(pid or 0)
     except (TypeError, ValueError):
         return False
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    # Never os.kill(pid, 0): on Windows signal 0 is CTRL_C_EVENT and interrupts
+    # this process. pid_alive asks the kernel there instead.
+    return pid_alive(pid)
 
 
 def auto_run_going(raw: str | None) -> bool:

@@ -194,9 +194,7 @@ async def test_a_page_run_cut_short_by_a_restart_doesnt_block_it(state, source, 
     await state.start_run("discover", provider="fake")
     await state.set_setting(A.PAGE_RUN_KEY, json.dumps({"pid": 999999, "kind": "discover"}))
 
-    def gone(pid, sig):
-        raise ProcessLookupError
-    monkeypatch.setattr(A.os, "kill", gone)
+    monkeypatch.setattr(A, "pid_alive", lambda pid: False)
     await _tick_and_finish(A.AutoDiscovery(), state, _config())
     assert len(runs) == 1
 
