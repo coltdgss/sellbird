@@ -31,8 +31,7 @@ These are used when present, under the usual spellings:
 
 - `--min-products N` keeps stores with at least N products. A row with no
   count is left out, since a catalog-size filter must not let unknown sizes
-  through. The fit gate's `large_catalog_products` (250 by default) is the
-  usual value.
+  through. 250 is a good place to start.
 - `--apps marketplace` keeps stores whose apps cell names a marketplace or
   channel app: eBay, Amazon, Walmart, Etsy, TikTok, Whatnot, Mercari,
   Poshmark, Marketplace Connect, Codisto, CedCommerce, Sellbrite, Linnworks,
@@ -45,15 +44,13 @@ A filter whose column the file lacks is refused rather than ignored.
 ## What happens next
 
 Each kept store becomes a company with the source `import:storelist`, unless
-it is already in Companies, its name or domain is ruled out by the fit rules,
-it isn't a business's own site, or it is on the do-not-contact list. It then
-waits for the fit check like any company discovery found: the check reads its
-site, people are looked for only if it fits, and addresses are verified before
-anything is written. The import emails nobody.
+it is already in Companies, it isn't a business's own site, or it is on the
+do-not-contact list. It then waits for prospecting like any company discovery
+found: Sellbird reads its site, looks for the people who run it, and verifies
+their addresses before anything is written. The import emails nobody.
 
-Thousands of imported stores fill the fit queue, so automatic discovery waits
-until the queue runs low again. How fast they are judged depends on
-`icp.fit_gate.daily_checks` and your Claude usage limits.
+How fast thousands of imported stores are worked through depends on your
+prospecting limits and your Claude usage limits.
 
 ## Buying a list
 

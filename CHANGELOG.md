@@ -14,9 +14,9 @@ minor versions can still change behaviour.
   sellers. A store-list export (Store Leads, BuiltWith and similar) filtered
   with `--min-products 250 --apps marketplace --country US` is a list of large
   catalogs with a marketplace channel app. Each kept store becomes a company
-  with the source `import:storelist` and goes through the fit check like a
-  discovered one. Rows the fit rules rule out from the name or domain, junk
-  domains and the do-not-contact list are left out, and nobody is emailed.
+  with the source `import:storelist` and waits for prospecting like a
+  discovered one. Junk domains and the do-not-contact list are left out, and
+  nobody is emailed.
   See `docs/store-lists.md`.
 
 ### Fixed

@@ -1,10 +1,9 @@
 """Store lists: ``sellbird import-stores`` turns a store-list export into
-companies for the fit check, filtered by catalog size, apps and country."""
+companies for prospecting, filtered by catalog size, apps and country."""
 
 import asyncio
 import tempfile
 from pathlib import Path
-from types import SimpleNamespace
 
 from sellbird import store_lists
 from sellbird.state import StateManager
@@ -56,18 +55,10 @@ def test_app_terms_match_whole_words():
     assert store_lists.apps_matching("Rebayment Tools", ["ebay"]) == []
 
 
-def _gate():
-    return SimpleNamespace(blocked_domains=["blocked.example"], blocked_tlds=[],
-                           allowed_tlds=[], blocked_url_parts=[],
-                           blocked_name_words=["thrift"])
-
-
 def test_import_adds_companies_once_and_respects_rules():
     stores, _, _ = store_lists.read_stores(
         "domain,name,products\n"
         "bigcatalog.example,Big Catalog Co,900\n"
-        "blocked.example,Blocked,900\n"
-        "thrifty.example,Thrift Corner,900\n"
         "nocontact.example,No Contact,900\n"
         "facebook.com,Page,900\n")
 
@@ -75,29 +66,26 @@ def test_import_adds_companies_once_and_respects_rules():
         with tempfile.TemporaryDirectory() as tmp:
             state = StateManager(str(Path(tmp) / "t.db"))
             await state.init_db()
-            dry = await store_lists.import_stores(state, stores, gate=_gate(),
+            dry = await store_lists.import_stores(state, stores,
                                                   do_not_contact=["nocontact.example"],
                                                   dry_run=True)
             assert await state.get_company_by_domain("bigcatalog.example") is None
-            first = await store_lists.import_stores(state, stores, gate=_gate(),
+            first = await store_lists.import_stores(state, stores,
                                                     do_not_contact=["nocontact.example"])
-            again = await store_lists.import_stores(state, stores, gate=_gate(),
+            again = await store_lists.import_stores(state, stores,
                                                     do_not_contact=["nocontact.example"])
             company = await state.get_company_by_domain("bigcatalog.example")
             return dry, first, again, company
 
     dry, first, again, company = asyncio.run(run())
-    assert dry == first == {"added": 1, "already_here": 0, "ruled_out": 2,
-                            "junk": 1, "excluded": 1}
+    assert dry == first == {"added": 1, "already_here": 0, "junk": 1, "excluded": 1}
     assert again["added"] == 0 and again["already_here"] == 1
     assert company.source == store_lists.SOURCE
     assert company.industry == store_lists.INDUSTRY
     assert "900 products" in company.notes
 
 
-def test_imported_store_enters_the_fit_queue():
-    from sellbird import fit_stage
-
+def test_imported_store_waits_for_prospecting():
     stores, _, _ = store_lists.read_stores("domain\nbigcatalog.example\n")
 
     async def run():
@@ -105,6 +93,6 @@ def test_imported_store_enters_the_fit_queue():
             state = StateManager(str(Path(tmp) / "t.db"))
             await state.init_db()
             await store_lists.import_stores(state, stores)
-            return [c["domain"] for c in await fit_stage.queue(state)]
+            return [c["domain"] for c in await state.companies_needing_prospects()]
 
     assert asyncio.run(run()) == ["bigcatalog.example"]

@@ -7,10 +7,10 @@ sellers who list the same items in several places, which web search barely
 reaches.
 
 Each kept row becomes a company with the source ``import:storelist``. It then
-goes through the same steps as a company discovery found: the fit check reads
-its site, people are looked for only if it fits, and nobody is emailed by the
-import. Rows the fit rules already rule out from the name and domain, junk
-domains and anyone on the do-not-contact list never become companies.
+goes through the same steps as a company discovery found: prospecting reads
+its site and looks for the people who run it, and nobody is emailed by the
+import. Junk domains and anyone on the do-not-contact list never become
+companies.
 
 Only ``domain`` (or a website URL) is required. Product count, country, apps,
 platform and a name are used when present, under the usual spellings.
@@ -220,23 +220,18 @@ def _name(store: dict) -> str:
     return label[:1].upper() + label[1:]
 
 
-async def import_stores(state, stores: list[dict], *, gate=None, do_not_contact=(),
+async def import_stores(state, stores: list[dict], *, do_not_contact=(),
                         dry_run: bool = False) -> dict:
     """Add each store as a company. Returns counts:
-    added, already_here, ruled_out (fit rules, from name and domain alone),
-    junk, excluded (do-not-contact)."""
+    added, already_here, junk, excluded (do-not-contact)."""
     from sellbird.collectors.discover import is_junk
-    from sellbird.fit_gate import precheck
     from sellbird.gate import do_not_contact_domain_match
 
-    counts = {"added": 0, "already_here": 0, "ruled_out": 0, "junk": 0, "excluded": 0}
+    counts = {"added": 0, "already_here": 0, "junk": 0, "excluded": 0}
     for store in stores:
         domain, name = store["domain"], _name(store)
         if is_junk(domain, name):
             counts["junk"] += 1
-            continue
-        if gate is not None and precheck(gate, name, domain, f"https://{domain}"):
-            counts["ruled_out"] += 1
             continue
         if do_not_contact and do_not_contact_domain_match(domain, do_not_contact):
             counts["excluded"] += 1

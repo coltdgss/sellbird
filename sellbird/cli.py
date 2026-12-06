@@ -1144,13 +1144,12 @@ def cmd_import(args):
 
 
 def cmd_import_stores(args):
-    """Bring a store list in. Each store becomes a company for the fit check;
+    """Bring a store list in. Each store becomes a company for prospecting;
     nobody is emailed."""
     from pathlib import Path
 
     from sellbird import store_lists
     from sellbird.config import live_do_not_contact, load_config
-    from sellbird.fit_gate import gate_of
     from sellbird.state import StateManager
     from sellbird.textio import read_user_text
 
@@ -1182,20 +1181,19 @@ def cmd_import_stores(args):
         state = StateManager()
         await state.init_db()
         return await store_lists.import_stores(
-            state, stores, gate=gate_of(config), do_not_contact=live_do_not_contact(config),
+            state, stores, do_not_contact=live_do_not_contact(config),
             dry_run=args.dry_run)
 
     counts = asyncio.run(_run())
     verb = "Would add" if args.dry_run else "Added"
     print(f"\n  {verb} {counts['added']:,} of {len(stores):,} stores as companies.")
     for key, words in (("already_here", "already in Companies"),
-                       ("ruled_out", "ruled out by your fit rules from the name or domain"),
                        ("junk", "not a business's own site"),
                        ("excluded", "on your do-not-contact list")):
         if counts[key]:
             print(f"    {counts[key]:,} {words}")
     if not args.dry_run and counts["added"]:
-        print("  Each one waits for the fit check, which reads its site. Nobody was emailed.")
+        print("  Prospecting looks for the people at each one. Nobody was emailed.")
     print()
 
 
@@ -1600,7 +1598,7 @@ def main():
     sub.set_defaults(func=cmd_import)
 
     sub = subparsers.add_parser(
-        "import-stores", help="Bring in a list of online stores as companies for the fit check (emails nobody)")
+        "import-stores", help="Bring in a list of online stores as companies for prospecting (emails nobody)")
     sub.add_argument("file", help="A CSV export from a store-list service; one column must be the domain")
     sub.add_argument("--min-products", type=int, default=0,
                      help="Keep stores with at least this many products (250 for big catalogs)")
