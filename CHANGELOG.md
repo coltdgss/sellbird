@@ -7,6 +7,15 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **Crawlora discovery provider** (`crawlora_maps`). Google Maps listings for
+  each phrase and city, with phone, website, category, rating and review
+  count, including businesses with no website. One search is 5 credits for up
+  to 20 businesses; 2,000 credits a month are free. Set `CRAWLORA_API_KEY`
+  (and optionally `CRAWLORA_COUNTRY`). Places share the `gmaps:` id with Scavio
+  Maps, so a business both find is stored once.
+
 ### Fixed
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
