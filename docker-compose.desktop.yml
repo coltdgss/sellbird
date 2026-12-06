@@ -1,0 +1,16 @@
+# Docker Desktop (Windows and macOS) override. Use it with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d
+#
+# With host networking, 127.0.0.1 is Docker Desktop's VM, not this computer. So
+# use a normal network and forward to the dashboard, which still listens on
+# loopback only. The port is published to this computer alone: keep 127.0.0.1.
+services:
+  sellbird:
+    network_mode: !reset null
+    ports:
+      - "127.0.0.1:5555:5556"
+    entrypoint:
+      - sh
+      - -c
+      - 'socat TCP-LISTEN:5556,fork,reuseaddr TCP:127.0.0.1:5555 & exec python -m sellbird "$$@"'
+      - sellbird
